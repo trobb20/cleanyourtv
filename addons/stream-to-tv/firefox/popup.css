@@ -13,3 +13,4 @@ button.secondary { background: transparent; color: inherit; border-color: var(--
 #linked { margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(52,199,89,.12); }
 .foot { margin-top: 12px; font-size: 12px; }
 input, select { font: inherit; width: 100%; box-sizing: border-box; padding: 4px; margin: 2px 0 8px; }
+#segments { margin-top: 8px; }

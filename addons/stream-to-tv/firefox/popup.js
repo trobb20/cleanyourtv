@@ -103,6 +103,22 @@ async function render() {
       list.append(e);
     }
   }
+
+  // Disguised segments with no plain ones: the page's player unwraps them, the TV's can't. Plain ones only: say so,
+  // since that is what makes a stream playable on the TV.
+  const seg = st.streams.length ? st.segments : null;
+  const segEl = $("segments");
+  segEl.hidden = true;
+  if (seg && seg.disguised >= 2 && !seg.plain) {
+    segEl.hidden = false;
+    segEl.className = "error";
+    segEl.textContent = `This page's video comes disguised as ${seg.type} files from ${seg.host}, which the TV can't ` +
+      "play. Another server on the site may send plain video.";
+  } else if (seg && seg.plain && !seg.disguised) {
+    segEl.hidden = false;
+    segEl.className = "muted";
+    segEl.textContent = "This page's video segments are plain video, which the TV can play.";
+  }
 }
 
 $("settings").onclick = (e) => {

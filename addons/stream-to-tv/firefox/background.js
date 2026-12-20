@@ -5,6 +5,10 @@
 // site may check (User-Agent, Referer, Origin). "Send to TV" posts one to the Stream to TV app on the TV. From
 // then on, whenever a playlist from that tab and host comes with a renewed token, the new URL goes to the TV too,
 // so playback there outlives the site's short-lived tokens. Cookies are never sent.
+//
+// It also notes what the tab's video segments come as, so the popup can warn about a stream the TV can't play:
+// some sites hide each segment inside an image or a web page on a free host, which only the site's own player
+// unwraps.
 
 const KEPT_HEADERS = ["user-agent", "referer", "origin"];
 // application/vnd.apple.mpegurl, application/x-mpegURL, audio/mpegurl
@@ -17,11 +21,20 @@ const MIN_RENEWAL_GAP_MS = 20000;
 const RETRY_MS = 5000, MAX_RETRIES = 6;
 // A playlist fetched within this long is one the page is still polling.
 const LIVE_MS = 30000;
+// A response the TV's player can take as a segment: by Content-Type, or by extension when that says little.
+const SEGMENT_TYPE = /^(video\/|audio\/(?!.*mpegurl)|application\/(octet-stream|mp4)|binary\/octet-stream)/i;
+const SEGMENT_PATH = /\.(ts|m4s|aac|mp4|m4a|m4v|cmfv|cmfa)$/i;
+// A segment disguised as an image, a web page, a stylesheet or a script, which the TV's player can't unwrap.
+// Smaller ones are the page's own pictures and code fetched by script, not video.
+const DISGUISED_TYPE = /^(image\/|text\/(html|css|javascript)|application\/(x-)?javascript)/i;
+const MIN_DISGUISED_BYTES = 50000;
 
 // tabId -> Map(key -> {url, headers, seen, first})
 const streams = new Map();
 // requestId -> the kept request headers, from sending until the response says whether it is a playlist
 const pending = new Map();
+// tabId -> {plain, disguised, type, host}: what the tab's segment-like responses came as once it had a playlist
+const segments = new Map();
 // The stream the TV is playing: {tabId, key, host, params, renewals, lastRenewal, lastSent, pendingUrl, title, error}
 let linked = null;
 // A PIN the TV refused. It is not sent again until the settings change, so an open popup polling the TV
@@ -188,6 +201,7 @@ browser.webRequest.onResponseStarted.addListener(
     if (!headers || details.statusCode >= 400) return;
     const type = (details.responseHeaders || []).find((h) => h.name.toLowerCase() === "content-type")?.value || "";
     if (isPlaylist(details.url) || PLAYLIST_TYPE.test(type)) record(details, headers);
+    else if (streams.has(details.tabId)) noteSegment(details, type);
   },
   { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] },
   ["responseHeaders"]
@@ -207,16 +221,36 @@ function record(details, headers) {
   }
 }
 
+// Another response from a tab with a playlist, counted when it looks like a segment, plain or disguised.
+function noteSegment(details, type) {
+  const length = Number((details.responseHeaders || []).find((h) => h.name.toLowerCase() === "content-length")?.value);
+  const url = new URL(details.url);
+  const seen = segments.get(details.tabId) || { plain: 0, disguised: 0, type: null, host: null };
+  if (DISGUISED_TYPE.test(type)) {
+    if (length < MIN_DISGUISED_BYTES) return;
+    seen.disguised++;
+    seen.type = type.split(";")[0].trim();
+    seen.host = url.host;
+  } else if (SEGMENT_TYPE.test(type) || SEGMENT_PATH.test(url.pathname)) {
+    seen.plain++;
+  } else {
+    return;
+  }
+  segments.set(details.tabId, seen);
+}
+
 browser.tabs.onUpdated.addListener((tabId, change) => {
   // A new page in the tab starts a new list; the linked stream keeps going on the TV.
   if (change.url && !(linked && linked.tabId === tabId)) {
     streams.delete(tabId);
+    segments.delete(tabId);
     updateBadge(tabId);
   }
 });
 
 browser.tabs.onRemoved.addListener((tabId) => {
   streams.delete(tabId);
+  segments.delete(tabId);
   if (linked && linked.tabId === tabId) linked.error = "The tab was closed, so no more token renewals.";
 });
 
@@ -241,7 +275,10 @@ browser.runtime.onMessage.addListener(async (msg) => {
       } catch (e) {
         tvError = e.message;
       }
-      return { streams: list, linked: linkView(linked), tvStatus, tvError, configured: !!(await settings()).address };
+      return {
+        streams: list, segments: segments.get(msg.tabId) || null, linked: linkView(linked), tvStatus, tvError,
+        configured: !!(await settings()).address,
+      };
     }
     case "send": {
       const s = streams.get(msg.tabId)?.get(msg.key);
