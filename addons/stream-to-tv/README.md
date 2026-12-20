@@ -83,6 +83,10 @@ Firefox. A VPN on the laptop must let LAN traffic through (in Windscribe, **Allo
 
 - **HLS only.** A stream the page plays from an `.m3u8` playlist. Sites that use DASH, or DRM (Netflix, Disney+
   and the like), are not for this app.
+- **Plain video segments only.** Some sites hide each segment inside an image or a web page on a free host (a PNG
+  on an image CDN, say), which only their own player unwraps; the TV can't play those. The popup says so in red
+  for such a page, and says when a page's segments are plain video. Another server on the same site often sends
+  plain video.
 - **The tab feeds the renewals.** Close it, or let the page stop renewing, and the TV plays until the last token
   expires. The TV then waits for a fresh one and picks up again when the add-on sends it.
 - **Tokens tied to cookies or to the laptop's IP address** don't work, because the TV sends neither the cookies
